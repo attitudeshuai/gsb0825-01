@@ -2,6 +2,7 @@ const express = require('express');
 const { Op } = require('sequelize');
 const { Metric, MonitorTarget } = require('../models');
 const authMiddleware = require('../middleware/auth');
+const { evaluateMetrics } = require('../services/alertEngine');
 
 const router = express.Router();
 
@@ -34,6 +35,10 @@ router.post('/report', async (req, res) => {
     }));
 
     await Metric.bulkCreate(metricRecords);
+
+    // 指标入库后评估告警规则，超阈值则生成告警事件并触发通知。
+    // 不阻塞上报响应，评估异常已在引擎内部捕获。
+    evaluateMetrics(targetId, metrics);
 
     res.json({
       success: true,
