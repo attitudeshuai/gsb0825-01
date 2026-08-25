@@ -1,5 +1,19 @@
-const { initDatabase, User, MonitorTarget, AlertRule, Metric, AlertEvent, OpsTicket } = require('../models');
+const { initDatabase, User, MonitorTarget, AlertRule, Metric, AlertEvent, OpsTicket, Notification } = require('../models');
 const bcrypt = require('bcryptjs');
+
+const defaultNotificationChannels = {
+  in_app: { enabled: true, userIds: [1, 2, 3] },
+  email: { enabled: false, userIds: [1], extraEmails: [] },
+  webhook: { enabled: false, url: '' }
+};
+
+const defaultEscalationPolicy = (escalateLevel) => ({
+  enabled: true,
+  timeout: 1800,
+  escalateLevel,
+  repeatInterval: 1800,
+  maxRounds: 5
+});
 
 const initData = async () => {
   try {
@@ -117,6 +131,8 @@ const initData = async () => {
         duration: 300,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
+        escalationPolicy: defaultEscalationPolicy('critical'),
         createdBy: admin.id
       },
       {
@@ -128,6 +144,8 @@ const initData = async () => {
         duration: 300,
         level: 'critical',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
+        escalationPolicy: defaultEscalationPolicy('emergency'),
         createdBy: admin.id
       },
       {
@@ -139,6 +157,8 @@ const initData = async () => {
         duration: 600,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
+        escalationPolicy: defaultEscalationPolicy('critical'),
         createdBy: admin.id
       },
       {
@@ -150,6 +170,8 @@ const initData = async () => {
         duration: 60,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
+        escalationPolicy: defaultEscalationPolicy('critical'),
         createdBy: admin.id
       }
     ]);
@@ -194,6 +216,7 @@ const initData = async () => {
         condition: 'gt',
         level: 'warning',
         status: 'acknowledged',
+        dedupKey: `1:${targets[0].id}`,
         firstTriggeredAt: new Date(Date.now() - 3600000),
         lastTriggeredAt: new Date(Date.now() - 1800000),
         triggerCount: 5
@@ -209,9 +232,36 @@ const initData = async () => {
         condition: 'gt',
         level: 'critical',
         status: 'triggered',
+        dedupKey: `2:${targets[2].id}`,
         firstTriggeredAt: new Date(Date.now() - 1800000),
         lastTriggeredAt: new Date(),
         triggerCount: 3
+      }
+    ]);
+
+    console.log('创建示例通知...');
+    await Notification.bulkCreate([
+      {
+        type: 'alert',
+        title: '【告警触发】[严重] 内存使用率过高',
+        content: `告警规则：内存使用率过高\n监控对象：${targets[2].name}\n监控指标：memory_usage\n当前值/阈值：92.3 / 90\n告警级别：严重\n事件状态：triggered\n触发次数：3`,
+        recipientId: 1,
+        relatedId: 2,
+        relatedType: 'AlertEvent',
+        channel: 'in_app',
+        status: 'sent',
+        sentAt: new Date()
+      },
+      {
+        type: 'alert',
+        title: '【告警触发】[严重] 内存使用率过高',
+        content: `告警规则：内存使用率过高\n监控对象：${targets[2].name}\n监控指标：memory_usage\n当前值/阈值：92.3 / 90\n告警级别：严重\n事件状态：triggered\n触发次数：3`,
+        recipientId: 2,
+        relatedId: 2,
+        relatedType: 'AlertEvent',
+        channel: 'in_app',
+        status: 'sent',
+        sentAt: new Date()
       }
     ]);
 
