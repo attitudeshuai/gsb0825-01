@@ -139,6 +139,55 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <el-form-item label="通知方式">
+          <el-checkbox v-model="formData.notificationChannels.inApp.enabled">站内通知</el-checkbox>
+          <el-checkbox v-model="formData.notificationChannels.email.enabled">邮件</el-checkbox>
+          <el-checkbox v-model="formData.notificationChannels.webhook.enabled">Webhook</el-checkbox>
+        </el-form-item>
+        <el-form-item v-if="formData.notificationChannels.inApp.enabled" label="站内接收人">
+          <el-select
+            v-model="formData.notificationChannels.inApp.recipients"
+            multiple
+            placeholder="选择接收人"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="user in userList"
+              :key="user.id"
+              :label="user.realName || user.username"
+              :value="user.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="formData.notificationChannels.email.enabled" label="邮件接收人">
+          <el-select
+            v-model="formData.notificationChannels.email.recipients"
+            multiple
+            placeholder="选择接收人（使用其账号邮箱）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="user in userList"
+              :key="user.id"
+              :label="`${user.realName || user.username} (${user.email || '无邮箱'})`"
+              :value="user.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="formData.notificationChannels.webhook.enabled" label="Webhook地址">
+          <el-input
+            v-model="formData.notificationChannels.webhook.url"
+            placeholder="https://example.com/webhook"
+          />
+        </el-form-item>
+        <el-form-item label="自动升级">
+          <el-switch v-model="formData.escalationPolicy.enabled" />
+          <span class="form-tip" style="margin-left: 10px">超时未认领自动升级级别并再次通知</span>
+        </el-form-item>
+        <el-form-item v-if="formData.escalationPolicy.enabled" label="升级超时">
+          <el-input-number v-model="formData.escalationPolicy.timeoutMinutes" :min="1" :step="10" style="width: 200px" />
+          <span class="form-tip" style="margin-left: 10px">分钟，超过该时间未认领则升级</span>
+        </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="formData.enabled" />
         </el-form-item>
@@ -156,11 +205,12 @@ import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import dayjs from 'dayjs'
-import { alertApi } from '@/api'
+import { alertApi, authApi } from '@/api'
 
 const loading = ref(false)
 const submitLoading = ref(false)
 const tableData = ref<any[]>([])
+const userList = ref<any[]>([])
 const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
 const editingId = ref<number | null>(null)
@@ -170,6 +220,17 @@ const pagination = reactive({
   page: 1,
   pageSize: 10,
   total: 0
+})
+
+const defaultNotificationChannels = () => ({
+  inApp: { enabled: true, recipients: [] as number[] },
+  email: { enabled: false, recipients: [] as number[] },
+  webhook: { enabled: false, url: '' }
+})
+
+const defaultEscalationPolicy = () => ({
+  enabled: false,
+  timeoutMinutes: 30
 })
 
 const formData = reactive({
@@ -182,6 +243,8 @@ const formData = reactive({
   level: 'warning',
   effectiveTimeStart: '',
   effectiveTimeEnd: '',
+  notificationChannels: defaultNotificationChannels(),
+  escalationPolicy: defaultEscalationPolicy(),
   enabled: true
 })
 
@@ -230,6 +293,8 @@ const resetForm = () => {
   formData.level = 'warning'
   formData.effectiveTimeStart = ''
   formData.effectiveTimeEnd = ''
+  formData.notificationChannels = defaultNotificationChannels()
+  formData.escalationPolicy = defaultEscalationPolicy()
   formData.enabled = true
 }
 
@@ -265,13 +330,50 @@ const handleEdit = (row: any) => {
   formData.level = row.level
   formData.effectiveTimeStart = row.effectiveTimeStart || ''
   formData.effectiveTimeEnd = row.effectiveTimeEnd || ''
+  const channels = row.notificationChannels || {}
+  formData.notificationChannels = {
+    inApp: { enabled: channels.inApp?.enabled ?? false, recipients: channels.inApp?.recipients || [] },
+    email: { enabled: channels.email?.enabled ?? false, recipients: channels.email?.recipients || [] },
+    webhook: { enabled: channels.webhook?.enabled ?? false, url: channels.webhook?.url || '' }
+  }
+  const policy = row.escalationPolicy || {}
+  formData.escalationPolicy = {
+    enabled: policy.enabled ?? false,
+    timeoutMinutes: policy.timeoutMinutes || 30
+  }
   formData.enabled = row.enabled
   dialogVisible.value = true
+}
+
+// 校验通知配置：启用的规则必须至少有一种可用渠道且配置完整，避免静默不通知
+const validateNotificationChannels = (): string | null => {
+  if (!formData.enabled) return null
+  const channels = formData.notificationChannels
+  const usable: string[] = []
+  if (channels.inApp.enabled) {
+    if (!channels.inApp.recipients.length) return '站内通知已启用，请选择接收人'
+    usable.push('inApp')
+  }
+  if (channels.email.enabled) {
+    if (!channels.email.recipients.length) return '邮件通知已启用，请选择接收人'
+    usable.push('email')
+  }
+  if (channels.webhook.enabled) {
+    if (!channels.webhook.url) return 'Webhook 已启用，请填写地址'
+    usable.push('webhook')
+  }
+  if (!usable.length) return '请至少启用一种通知方式并配置接收人，否则告警触发后无人知晓'
+  return null
 }
 
 const handleSubmit = async () => {
   if (!formRef.value) return
   await formRef.value.validate()
+  const channelError = validateNotificationChannels()
+  if (channelError) {
+    ElMessage.error(channelError)
+    return
+  }
   submitLoading.value = true
   try {
     if (dialogType.value === 'add') {
@@ -309,8 +411,18 @@ const handleDelete = (row: any) => {
   }).catch(() => {})
 }
 
+const fetchUsers = async () => {
+  try {
+    const res: any = await authApi.getUsers()
+    userList.value = res
+  } catch (error) {
+    console.error('获取用户列表失败:', error)
+  }
+}
+
 onMounted(() => {
   fetchData()
+  fetchUsers()
 })
 </script>
 

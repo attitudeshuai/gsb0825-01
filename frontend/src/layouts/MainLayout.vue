@@ -33,6 +33,10 @@
           <el-icon><Warning /></el-icon>
           <span>告警事件</span>
         </el-menu-item>
+        <el-menu-item index="/notifications">
+          <el-icon><Bell /></el-icon>
+          <span>通知中心</span>
+        </el-menu-item>
         <el-menu-item index="/tickets">
           <el-icon><Tickets /></el-icon>
           <span>运维工单</span>
@@ -52,6 +56,14 @@
           </el-breadcrumb>
         </div>
         <div class="header-right">
+          <el-badge
+            :value="notificationStore.unreadCount"
+            :hidden="!notificationStore.unreadCount"
+            :max="99"
+            class="notification-badge"
+          >
+            <el-icon class="bell-icon" @click="router.push('/notifications')"><Bell /></el-icon>
+          </el-badge>
           <el-dropdown @command="handleCommand">
             <span class="user-info">
               <el-icon><User /></el-icon>
@@ -75,14 +87,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/authStore'
+import { useNotificationStore } from '@/stores/notificationStore'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
+
+let unreadTimer: ReturnType<typeof setInterval> | null = null
 
 const activeMenu = computed(() => route.path)
 const pageTitle = computed(() => route.meta.title as string || '')
@@ -105,6 +121,16 @@ const handleCommand = (command: string) => {
 onMounted(() => {
   if (authStore.token && !authStore.user) {
     authStore.fetchProfile()
+  }
+  notificationStore.fetchUnreadCount()
+  unreadTimer = setInterval(() => {
+    notificationStore.fetchUnreadCount()
+  }, 30000)
+})
+
+onUnmounted(() => {
+  if (unreadTimer) {
+    clearInterval(unreadTimer)
   }
 })
 </script>
@@ -157,6 +183,21 @@ onMounted(() => {
 
 .user-info .el-icon {
   margin: 0 5px;
+}
+
+.notification-badge {
+  margin-right: 20px;
+}
+
+.bell-icon {
+  font-size: 20px;
+  color: #374151;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.bell-icon:hover {
+  color: #409eff;
 }
 
 .main-content {

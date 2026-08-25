@@ -44,6 +44,7 @@ export const authApi = {
   login: (data: { username: string; password: string }) =>
     service.post('/auth/login', data),
   getProfile: () => service.get('/auth/profile'),
+  getUsers: () => service.get('/auth/users'),
   changePassword: (data: { oldPassword: string; newPassword: string }) =>
     service.post('/auth/change-password', data)
 }
@@ -93,6 +94,13 @@ export const dashboardApi = {
     service.get('/dashboard/recent-alerts', { params }),
   getTargetMetrics: (id: number) =>
     service.get(`/dashboard/target-metrics/${id}`)
+}
+
+export const notificationApi = {
+  getList: (params?: any) => service.get('/notifications', { params }),
+  getUnreadCount: () => service.get('/notifications/unread-count'),
+  markRead: (id: number) => service.put(`/notifications/${id}/read`),
+  markAllRead: () => service.put('/notifications/read-all')
 }
 
 export default service

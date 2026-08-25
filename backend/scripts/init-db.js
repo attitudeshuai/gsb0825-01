@@ -107,6 +107,12 @@ const initData = async () => {
     ]);
 
     console.log('创建示例告警规则...');
+    // 默认通知配置：站内通知发给全部内置账号，装好后即可收到告警通知
+    const defaultNotificationChannels = {
+      inApp: { enabled: true, recipients: [1, 2, 3] },
+      email: { enabled: false, recipients: [] },
+      webhook: { enabled: false, url: '' }
+    };
     await AlertRule.bulkCreate([
       {
         name: 'CPU 使用率过高',
@@ -117,6 +123,7 @@ const initData = async () => {
         duration: 300,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
         createdBy: admin.id
       },
       {
@@ -128,6 +135,8 @@ const initData = async () => {
         duration: 300,
         level: 'critical',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
+        escalationPolicy: { enabled: true, timeoutMinutes: 30 },
         createdBy: admin.id
       },
       {
@@ -139,6 +148,7 @@ const initData = async () => {
         duration: 600,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
         createdBy: admin.id
       },
       {
@@ -150,6 +160,7 @@ const initData = async () => {
         duration: 60,
         level: 'warning',
         enabled: true,
+        notificationChannels: defaultNotificationChannels,
         createdBy: admin.id
       }
     ]);
@@ -196,7 +207,8 @@ const initData = async () => {
         status: 'acknowledged',
         firstTriggeredAt: new Date(Date.now() - 3600000),
         lastTriggeredAt: new Date(Date.now() - 1800000),
-        triggerCount: 5
+        triggerCount: 5,
+        activeKey: `1:${targets[0].id}`
       },
       {
         ruleId: 2,
@@ -211,7 +223,8 @@ const initData = async () => {
         status: 'triggered',
         firstTriggeredAt: new Date(Date.now() - 1800000),
         lastTriggeredAt: new Date(),
-        triggerCount: 3
+        triggerCount: 3,
+        activeKey: `2:${targets[2].id}`
       }
     ]);
 

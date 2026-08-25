@@ -54,6 +54,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '告警事件' }
       },
       {
+        path: 'notifications',
+        name: 'NotificationCenter',
+        component: () => import('@/views/NotificationCenter.vue'),
+        meta: { title: '通知中心' }
+      },
+      {
         path: 'tickets',
         name: 'Tickets',
         component: () => import('@/views/TicketList.vue'),

@@ -11,6 +11,8 @@ const alertRoutes = require('./routes/alert');
 const ticketRoutes = require('./routes/ticket');
 const metricRoutes = require('./routes/metric');
 const dashboardRoutes = require('./routes/dashboard');
+const notificationRoutes = require('./routes/notification');
+const escalationService = require('./services/escalationService');
 
 const app = express();
 const server = http.createServer(app);
@@ -32,6 +34,7 @@ app.use('/api/alerts', alertRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/metrics', metricRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ success: true, message: '运维监控平台 API 运行正常' });
@@ -51,7 +54,9 @@ const startServer = async (retries = 10, delay = 5000) => {
   try {
     const forceSync = process.env.NODE_ENV === 'development';
     await initDatabase(forceSync);
-    
+
+    escalationService.start();
+
     const PORT = process.env.PORT || 3000;
     server.listen(PORT, () => {
       console.log(`服务器运行在端口 ${PORT}`);
