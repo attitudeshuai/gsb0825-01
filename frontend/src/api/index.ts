@@ -95,4 +95,15 @@ export const dashboardApi = {
     service.get(`/dashboard/target-metrics/${id}`)
 }
 
+export const notificationApi = {
+  getList: (params?: any) => service.get('/notifications', { params }),
+  getUnreadCount: () => service.get('/notifications/unread-count'),
+  markRead: (id: number) => service.post(`/notifications/${id}/read`),
+  markAllRead: () => service.post('/notifications/read-all')
+}
+
+export const userApi = {
+  getList: () => service.get('/users')
+}
+
 export default service

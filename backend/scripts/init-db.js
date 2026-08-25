@@ -1,4 +1,4 @@
-const { initDatabase, User, MonitorTarget, AlertRule, Metric, AlertEvent, OpsTicket } = require('../models');
+const { initDatabase, User, MonitorTarget, AlertRule, Metric, AlertEvent, OpsTicket, Notification } = require('../models');
 const bcrypt = require('bcryptjs');
 
 const initData = async () => {
@@ -117,6 +117,17 @@ const initData = async () => {
         duration: 300,
         level: 'warning',
         enabled: true,
+        notificationChannels: {
+          channels: ['in_app', 'email'],
+          recipientUserIds: [],
+          recipientRoles: ['manager', 'engineer'],
+          webhookUrl: ''
+        },
+        escalationPolicy: {
+          enabled: true,
+          timeoutMinutes: 30,
+          maxLevel: 'critical'
+        },
         createdBy: admin.id
       },
       {
@@ -128,6 +139,17 @@ const initData = async () => {
         duration: 300,
         level: 'critical',
         enabled: true,
+        notificationChannels: {
+          channels: ['in_app', 'email', 'webhook'],
+          recipientUserIds: [],
+          recipientRoles: ['admin', 'manager'],
+          webhookUrl: 'https://example.com/alert-webhook'
+        },
+        escalationPolicy: {
+          enabled: true,
+          timeoutMinutes: 15,
+          maxLevel: 'emergency'
+        },
         createdBy: admin.id
       },
       {
@@ -239,6 +261,33 @@ const initData = async () => {
         targetId: targets[2].id,
         createdBy: admin.id,
         slaDeadline: new Date(Date.now() + 72 * 60 * 60 * 1000)
+      }
+    ]);
+
+    console.log('创建示例站内通知...');
+    await Notification.bulkCreate([
+      {
+        type: 'alert',
+        title: '【严重】数据库主节点 - 内存使用率过高',
+        content: '监控对象：数据库主节点\n指标：memory_usage 当前值 92.3，阈值 > 90\n告警级别：严重',
+        recipientId: admin.id,
+        relatedId: 2,
+        relatedType: 'alert_event',
+        channel: 'in_app',
+        status: 'sent',
+        sentAt: new Date(Date.now() - 1800000)
+      },
+      {
+        type: 'alert',
+        title: '【警告】Web 服务器 01 - CPU 使用率过高',
+        content: '监控对象：Web 服务器 01\n指标：cpu_usage 当前值 85.5，阈值 > 80\n告警级别：警告',
+        recipientId: admin.id,
+        relatedId: 1,
+        relatedType: 'alert_event',
+        channel: 'in_app',
+        status: 'read',
+        sentAt: new Date(Date.now() - 3600000),
+        readAt: new Date(Date.now() - 3000000)
       }
     ]);
 

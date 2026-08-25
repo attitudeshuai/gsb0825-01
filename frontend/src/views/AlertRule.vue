@@ -142,6 +142,76 @@
         <el-form-item label="启用">
           <el-switch v-model="formData.enabled" />
         </el-form-item>
+
+        <el-divider content-position="left">通知配置</el-divider>
+        <el-form-item label="通知方式">
+          <el-checkbox-group v-model="formData.channels">
+            <el-checkbox label="in_app">站内信</el-checkbox>
+            <el-checkbox label="email">邮件</el-checkbox>
+            <el-checkbox label="webhook">Webhook</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <template v-if="formData.channels.includes('in_app') || formData.channels.includes('email')">
+          <el-form-item label="接收人">
+            <el-select
+              v-model="formData.recipientUserIds"
+              multiple
+              filterable
+              collapse-tags
+              placeholder="选择具体接收人"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="u in userOptions"
+                :key="u.id"
+                :label="`${u.realName || u.username}（${roleLabelMap[u.role] || u.role}）`"
+                :value="u.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="接收角色">
+            <el-select
+              v-model="formData.recipientRoles"
+              multiple
+              collapse-tags
+              placeholder="按角色批量通知"
+              style="width: 100%"
+            >
+              <el-option label="管理员" value="admin" />
+              <el-option label="运维主管" value="manager" />
+              <el-option label="运维工程师" value="engineer" />
+            </el-select>
+            <div class="form-tip">具体接收人与角色可同时配置，推送时自动去重</div>
+          </el-form-item>
+        </template>
+        <el-form-item v-if="formData.channels.includes('webhook')" label="Webhook">
+          <el-input v-model="formData.webhookUrl" placeholder="https://example.com/webhook" />
+        </el-form-item>
+
+        <el-divider content-position="left">升级策略</el-divider>
+        <el-form-item label="启用升级">
+          <el-switch v-model="formData.escalationEnabled" />
+          <div class="form-tip">告警长时间无人认领时自动升级级别并再次通知</div>
+        </el-form-item>
+        <template v-if="formData.escalationEnabled">
+          <el-row :gutter="20">
+            <el-col :span="12">
+              <el-form-item label="超时时长">
+                <el-input-number v-model="formData.escalationTimeout" :min="1" :step="5" style="width: 100%" />
+                <div class="form-tip">分钟，超过后未认领即升级</div>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="最高级别">
+                <el-select v-model="formData.escalationMaxLevel" style="width: 100%">
+                  <el-option label="警告" value="warning" />
+                  <el-option label="严重" value="critical" />
+                  <el-option label="紧急" value="emergency" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -156,11 +226,12 @@ import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import dayjs from 'dayjs'
-import { alertApi } from '@/api'
+import { alertApi, userApi } from '@/api'
 
 const loading = ref(false)
 const submitLoading = ref(false)
 const tableData = ref<any[]>([])
+const userOptions = ref<any[]>([])
 const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
 const editingId = ref<number | null>(null)
@@ -182,7 +253,16 @@ const formData = reactive({
   level: 'warning',
   effectiveTimeStart: '',
   effectiveTimeEnd: '',
-  enabled: true
+  enabled: true,
+  // 通知配置
+  channels: [] as string[],
+  recipientUserIds: [] as number[],
+  recipientRoles: [] as string[],
+  webhookUrl: '',
+  // 升级策略
+  escalationEnabled: false,
+  escalationTimeout: 30,
+  escalationMaxLevel: 'emergency'
 })
 
 const formRules: FormRules = {
@@ -216,6 +296,12 @@ const levelTagMap: Record<string, string> = {
   emergency: 'danger'
 }
 
+const roleLabelMap: Record<string, string> = {
+  admin: '管理员',
+  manager: '运维主管',
+  engineer: '运维工程师'
+}
+
 const formatTime = (time: string) => {
   return dayjs(time).format('YYYY-MM-DD HH:mm:ss')
 }
@@ -231,6 +317,13 @@ const resetForm = () => {
   formData.effectiveTimeStart = ''
   formData.effectiveTimeEnd = ''
   formData.enabled = true
+  formData.channels = []
+  formData.recipientUserIds = []
+  formData.recipientRoles = []
+  formData.webhookUrl = ''
+  formData.escalationEnabled = false
+  formData.escalationTimeout = 30
+  formData.escalationMaxLevel = 'emergency'
 }
 
 const fetchData = async () => {
@@ -266,7 +359,51 @@ const handleEdit = (row: any) => {
   formData.effectiveTimeStart = row.effectiveTimeStart || ''
   formData.effectiveTimeEnd = row.effectiveTimeEnd || ''
   formData.enabled = row.enabled
+  // 回填通知配置
+  const nc = row.notificationChannels || {}
+  formData.channels = Array.isArray(nc.channels) ? [...nc.channels] : []
+  formData.recipientUserIds = Array.isArray(nc.recipientUserIds) ? [...nc.recipientUserIds] : []
+  formData.recipientRoles = Array.isArray(nc.recipientRoles) ? [...nc.recipientRoles] : []
+  formData.webhookUrl = nc.webhookUrl || ''
+  // 回填升级策略
+  const ep = row.escalationPolicy || {}
+  formData.escalationEnabled = !!ep.enabled
+  formData.escalationTimeout = ep.timeoutMinutes || 30
+  formData.escalationMaxLevel = ep.maxLevel || 'emergency'
   dialogVisible.value = true
+}
+
+// 将表单字段组装成后端存储的 JSON 结构
+const buildPayload = () => {
+  const notificationChannels = formData.channels.length > 0
+    ? {
+        channels: [...formData.channels],
+        recipientUserIds: [...formData.recipientUserIds],
+        recipientRoles: [...formData.recipientRoles],
+        webhookUrl: formData.webhookUrl
+      }
+    : null
+  const escalationPolicy = formData.escalationEnabled
+    ? {
+        enabled: true,
+        timeoutMinutes: formData.escalationTimeout,
+        maxLevel: formData.escalationMaxLevel
+      }
+    : null
+  return {
+    name: formData.name,
+    description: formData.description,
+    metricName: formData.metricName,
+    condition: formData.condition,
+    threshold: formData.threshold,
+    duration: formData.duration,
+    level: formData.level,
+    effectiveTimeStart: formData.effectiveTimeStart,
+    effectiveTimeEnd: formData.effectiveTimeEnd,
+    enabled: formData.enabled,
+    notificationChannels,
+    escalationPolicy
+  }
 }
 
 const handleSubmit = async () => {
@@ -274,11 +411,12 @@ const handleSubmit = async () => {
   await formRef.value.validate()
   submitLoading.value = true
   try {
+    const payload = buildPayload()
     if (dialogType.value === 'add') {
-      await alertApi.createRule(formData)
+      await alertApi.createRule(payload)
       ElMessage.success('添加成功')
     } else {
-      await alertApi.updateRule(editingId.value!, formData)
+      await alertApi.updateRule(editingId.value!, payload)
       ElMessage.success('编辑成功')
     }
     dialogVisible.value = false
@@ -309,8 +447,18 @@ const handleDelete = (row: any) => {
   }).catch(() => {})
 }
 
+const loadUsers = async () => {
+  try {
+    const res: any = await userApi.getList()
+    userOptions.value = res || []
+  } catch (error) {
+    console.error('获取用户列表失败:', error)
+  }
+}
+
 onMounted(() => {
   fetchData()
+  loadUsers()
 })
 </script>
 
