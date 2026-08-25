@@ -70,6 +70,12 @@ const routes: RouteRecordRaw[] = [
         name: 'OpsScreen',
         component: () => import('@/views/OpsScreen.vue'),
         meta: { title: '运维大屏' }
+      },
+      {
+        path: 'notifications',
+        name: 'Notifications',
+        component: () => import('@/views/NotificationCenter.vue'),
+        meta: { title: '通知中心' }
       }
     ]
   }
