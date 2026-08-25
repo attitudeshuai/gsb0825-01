@@ -1,0 +1,333 @@
+<template>
+  <div class="alert-rule">
+    <el-card>
+      <template #header>
+        <div class="flex-between">
+          <span>告警规则列表</span>
+          <el-button type="primary" @click="handleAdd">
+            <el-icon><Plus /></el-icon>
+            添加规则
+          </el-button>
+        </div>
+      </template>
+
+      <el-table :data="tableData" stripe style="width: 100%" v-loading="loading">
+        <el-table-column prop="name" label="规则名称" min-width="150" />
+        <el-table-column prop="metricName" label="监控指标" width="120" />
+        <el-table-column prop="condition" label="条件" width="100">
+          <template #default="{ row }">
+            {{ conditionMap[row.condition] }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="threshold" label="阈值" width="100" />
+        <el-table-column prop="duration" label="持续时间" width="120">
+          <template #default="{ row }">
+            {{ row.duration ? `${row.duration}秒` : '立即' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="level" label="级别" width="100">
+          <template #default="{ row }">
+            <el-tag :type="levelTagMap[row.level]" effect="dark">{{ levelLabelMap[row.level] }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="enabled" label="状态" width="100">
+          <template #default="{ row }">
+            <el-switch v-model="row.enabled" @change="handleToggle(row)" />
+          </template>
+        </el-table-column>
+        <el-table-column prop="effectiveTimeStart" label="生效时间" width="150">
+          <template #default="{ row }">
+            {{ row.effectiveTimeStart || '00:00' }} - {{ row.effectiveTimeEnd || '23:59' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="创建时间" width="180">
+          <template #default="{ row }">
+            {{ formatTime(row.createdAt) }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" link @click="handleEdit(row)">编辑</el-button>
+            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pagination mt-20">
+        <el-pagination
+          v-model:current-page="pagination.page"
+          v-model:page-size="pagination.pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="pagination.total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="fetchData"
+          @current-change="fetchData"
+        />
+      </div>
+    </el-card>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="dialogType === 'add' ? '添加告警规则' : '编辑告警规则'"
+      width="600px"
+      destroy-on-close
+    >
+      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
+        <el-form-item label="规则名称" prop="name">
+          <el-input v-model="formData.name" placeholder="如：CPU使用率过高" />
+        </el-form-item>
+        <el-form-item label="规则描述">
+          <el-input v-model="formData.description" type="textarea" :rows="2" placeholder="请输入规则描述" />
+        </el-form-item>
+        <el-row :gutter="20">
+          <el-col :span="12">
+            <el-form-item label="监控指标" prop="metricName">
+              <el-select v-model="formData.metricName" placeholder="选择指标" style="width: 100%">
+                <el-option label="CPU使用率" value="cpu_usage" />
+                <el-option label="内存使用率" value="memory_usage" />
+                <el-option label="磁盘使用率" value="disk_usage" />
+                <el-option label="响应时间" value="response_time" />
+                <el-option label="错误率" value="error_rate" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="告警级别" prop="level">
+              <el-select v-model="formData.level" style="width: 100%">
+                <el-option label="信息" value="info" />
+                <el-option label="警告" value="warning" />
+                <el-option label="严重" value="critical" />
+                <el-option label="紧急" value="emergency" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="20">
+          <el-col :span="8">
+            <el-form-item label="条件" prop="condition">
+              <el-select v-model="formData.condition" style="width: 100%">
+                <el-option label="大于 (>)" value="gt" />
+                <el-option label="大于等于 (>=)" value="gte" />
+                <el-option label="小于 (<)" value="lt" />
+                <el-option label="小于等于 (<=)" value="lte" />
+                <el-option label="等于 (=)" value="eq" />
+                <el-option label="不等于 (!=)" value="neq" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="阈值" prop="threshold">
+              <el-input-number v-model="formData.threshold" :precision="1" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="持续时间">
+              <el-input-number v-model="formData.duration" :min="0" :step="60" style="width: 100%" />
+              <div class="form-tip">秒，0表示立即触发</div>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="20">
+          <el-col :span="12">
+            <el-form-item label="生效开始">
+              <el-time-select v-model="formData.effectiveTimeStart" :max-time="formData.effectiveTimeEnd" placeholder="起始时间" start="00:00" step="00:30" end="23:30" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="生效结束">
+              <el-time-select v-model="formData.effectiveTimeEnd" :min-time="formData.effectiveTimeStart" placeholder="结束时间" start="00:00" step="00:30" end="23:30" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="启用">
+          <el-switch v-model="formData.enabled" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref, onMounted } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
+import dayjs from 'dayjs'
+import { alertApi } from '@/api'
+
+const loading = ref(false)
+const submitLoading = ref(false)
+const tableData = ref<any[]>([])
+const dialogVisible = ref(false)
+const dialogType = ref<'add' | 'edit'>('add')
+const editingId = ref<number | null>(null)
+const formRef = ref<FormInstance>()
+
+const pagination = reactive({
+  page: 1,
+  pageSize: 10,
+  total: 0
+})
+
+const formData = reactive({
+  name: '',
+  description: '',
+  metricName: 'cpu_usage',
+  condition: 'gt',
+  threshold: 80,
+  duration: 300,
+  level: 'warning',
+  effectiveTimeStart: '',
+  effectiveTimeEnd: '',
+  enabled: true
+})
+
+const formRules: FormRules = {
+  name: [{ required: true, message: '请输入规则名称', trigger: 'blur' }],
+  metricName: [{ required: true, message: '请选择监控指标', trigger: 'change' }],
+  condition: [{ required: true, message: '请选择条件', trigger: 'change' }],
+  threshold: [{ required: true, message: '请输入阈值', trigger: 'blur' }],
+  level: [{ required: true, message: '请选择告警级别', trigger: 'change' }]
+}
+
+const conditionMap: Record<string, string> = {
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
+  eq: '=',
+  neq: '!='
+}
+
+const levelLabelMap: Record<string, string> = {
+  info: '信息',
+  warning: '警告',
+  critical: '严重',
+  emergency: '紧急'
+}
+
+const levelTagMap: Record<string, string> = {
+  info: 'info',
+  warning: 'warning',
+  critical: 'danger',
+  emergency: 'danger'
+}
+
+const formatTime = (time: string) => {
+  return dayjs(time).format('YYYY-MM-DD HH:mm:ss')
+}
+
+const resetForm = () => {
+  formData.name = ''
+  formData.description = ''
+  formData.metricName = 'cpu_usage'
+  formData.condition = 'gt'
+  formData.threshold = 80
+  formData.duration = 300
+  formData.level = 'warning'
+  formData.effectiveTimeStart = ''
+  formData.effectiveTimeEnd = ''
+  formData.enabled = true
+}
+
+const fetchData = async () => {
+  loading.value = true
+  try {
+    const res: any = await alertApi.getRules({
+      page: pagination.page,
+      pageSize: pagination.pageSize
+    })
+    tableData.value = res.list
+    pagination.total = res.total
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleAdd = () => {
+  dialogType.value = 'add'
+  resetForm()
+  dialogVisible.value = true
+}
+
+const handleEdit = (row: any) => {
+  dialogType.value = 'edit'
+  editingId.value = row.id
+  formData.name = row.name
+  formData.description = row.description || ''
+  formData.metricName = row.metricName
+  formData.condition = row.condition
+  formData.threshold = row.threshold
+  formData.duration = row.duration || 0
+  formData.level = row.level
+  formData.effectiveTimeStart = row.effectiveTimeStart || ''
+  formData.effectiveTimeEnd = row.effectiveTimeEnd || ''
+  formData.enabled = row.enabled
+  dialogVisible.value = true
+}
+
+const handleSubmit = async () => {
+  if (!formRef.value) return
+  await formRef.value.validate()
+  submitLoading.value = true
+  try {
+    if (dialogType.value === 'add') {
+      await alertApi.createRule(formData)
+      ElMessage.success('添加成功')
+    } else {
+      await alertApi.updateRule(editingId.value!, formData)
+      ElMessage.success('编辑成功')
+    }
+    dialogVisible.value = false
+    fetchData()
+  } finally {
+    submitLoading.value = false
+  }
+}
+
+const handleToggle = async (row: any) => {
+  try {
+    await alertApi.updateRule(row.id, { enabled: row.enabled })
+    ElMessage.success(row.enabled ? '已启用' : '已禁用')
+  } catch (error) {
+    row.enabled = !row.enabled
+  }
+}
+
+const handleDelete = (row: any) => {
+  ElMessageBox.confirm(`确定要删除规则 "${row.name}" 吗？`, '提示', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(async () => {
+    await alertApi.deleteRule(row.id)
+    ElMessage.success('删除成功')
+    fetchData()
+  }).catch(() => {})
+}
+
+onMounted(() => {
+  fetchData()
+})
+</script>
+
+<style scoped>
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mt-20 {
+  margin-top: 20px;
+}
+
+.form-tip {
+  font-size: 12px;
+  color: #909399;
+  line-height: 1;
+  padding-top: 4px;
+}
+</style>
