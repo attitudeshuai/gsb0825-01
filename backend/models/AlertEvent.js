@@ -90,6 +90,18 @@ const AlertEvent = sequelize.define('AlertEvent', {
   triggerCount: {
     type: DataTypes.INTEGER,
     defaultValue: 1
+  },
+  escalationCount: {
+    type: DataTypes.INTEGER,
+    defaultValue: 0
+  },
+  lastEscalatedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  originalLevel: {
+    type: DataTypes.ENUM('info', 'warning', 'critical', 'emergency'),
+    allowNull: true
   }
 }, {
   tableName: 'alert_events',

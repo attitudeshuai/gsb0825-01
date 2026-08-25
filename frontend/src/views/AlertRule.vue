@@ -30,19 +30,20 @@
             <el-tag :type="levelTagMap[row.level]" effect="dark">{{ levelLabelMap[row.level] }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="通知方式" width="180">
+          <template #default="{ row }">
+            <template v-if="row.notificationChannels">
+              <el-tag v-if="row.notificationChannels.in_app?.enabled" size="small" type="primary" effect="plain" style="margin-right: 4px;">站内</el-tag>
+              <el-tag v-if="row.notificationChannels.email?.enabled" size="small" type="warning" effect="plain" style="margin-right: 4px;">邮件</el-tag>
+              <el-tag v-if="row.notificationChannels.webhook?.enabled" size="small" type="success" effect="plain">Webhook</el-tag>
+              <span v-if="!hasAnyChannel(row)" style="color: #909399; font-size: 12px;">未配置</span>
+            </template>
+            <span v-else style="color: #909399; font-size: 12px;">未配置</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="enabled" label="状态" width="100">
           <template #default="{ row }">
             <el-switch v-model="row.enabled" @change="handleToggle(row)" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="effectiveTimeStart" label="生效时间" width="150">
-          <template #default="{ row }">
-            {{ row.effectiveTimeStart || '00:00' }} - {{ row.effectiveTimeEnd || '23:59' }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" width="180">
-          <template #default="{ row }">
-            {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
@@ -69,10 +70,11 @@
     <el-dialog
       v-model="dialogVisible"
       :title="dialogType === 'add' ? '添加告警规则' : '编辑告警规则'"
-      width="600px"
+      width="720px"
       destroy-on-close
     >
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px">
+        <el-divider content-position="left">基本信息</el-divider>
         <el-form-item label="规则名称" prop="name">
           <el-input v-model="formData.name" placeholder="如：CPU使用率过高" />
         </el-form-item>
@@ -139,6 +141,120 @@
             </el-form-item>
           </el-col>
         </el-row>
+
+        <el-divider content-position="left">通知配置</el-divider>
+
+        <el-form-item label="站内通知">
+          <div class="channel-config">
+            <el-switch v-model="formData.notificationChannels.in_app.enabled" />
+            <el-select
+              v-if="formData.notificationChannels.in_app.enabled"
+              v-model="formData.notificationChannels.in_app.userIds"
+              multiple
+              filterable
+              placeholder="选择接收人"
+              style="flex: 1; margin-left: 12px;"
+            >
+              <el-option
+                v-for="u in userOptions"
+                :key="u.id"
+                :label="`${u.realName || u.username} (${u.role})`"
+                :value="u.id"
+              />
+            </el-select>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="邮件通知">
+          <div class="channel-config">
+            <el-switch v-model="formData.notificationChannels.email.enabled" />
+            <el-select
+              v-if="formData.notificationChannels.email.enabled"
+              v-model="formData.notificationChannels.email.userIds"
+              multiple
+              filterable
+              placeholder="选择接收人（需配置邮箱）"
+              style="flex: 1; margin-left: 12px;"
+            >
+              <el-option
+                v-for="u in userOptions"
+                :key="u.id"
+                :label="`${u.realName || u.username}${u.email ? ' <' + u.email + '>' : ''}`"
+                :value="u.id"
+              />
+            </el-select>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="Webhook">
+          <div class="channel-config">
+            <el-switch v-model="formData.notificationChannels.webhook.enabled" />
+            <el-input
+              v-if="formData.notificationChannels.webhook.enabled"
+              v-model="formData.notificationChannels.webhook.url"
+              placeholder="https://hooks.example.com/alert"
+              style="flex: 1; margin-left: 12px;"
+            />
+          </div>
+        </el-form-item>
+
+        <el-divider content-position="left">告警升级</el-divider>
+
+        <el-form-item label="启用升级">
+          <el-switch v-model="formData.escalationPolicy.enabled" />
+          <span class="form-tip" style="margin-left: 12px;">告警未认领超时后自动升级级别并再次通知</span>
+        </el-form-item>
+
+        <div v-if="formData.escalationPolicy.enabled" class="escalation-steps">
+          <div
+            v-for="(step, index) in formData.escalationPolicy.steps"
+            :key="index"
+            class="escalation-step"
+          >
+            <div class="step-header">
+              <span class="step-title">升级步骤 {{ index + 1 }}</span>
+              <el-button
+                v-if="formData.escalationPolicy.steps.length > 1"
+                type="danger"
+                link
+                size="small"
+                @click="removeEscalationStep(index)"
+              >
+                删除
+              </el-button>
+            </div>
+            <el-row :gutter="20">
+              <el-col :span="8">
+                <el-form-item label="超时时间">
+                  <el-input-number v-model="step.afterMinutes" :min="1" :step="5" style="width: 100%" />
+                  <div class="form-tip">分钟</div>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="升级至">
+                  <el-select v-model="step.level" style="width: 100%">
+                    <el-option label="警告" value="warning" />
+                    <el-option label="严重" value="critical" />
+                    <el-option label="紧急" value="emergency" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="通知方式">
+                  <el-checkbox-group v-model="step.channels">
+                    <el-checkbox label="in_app">站内</el-checkbox>
+                    <el-checkbox label="email">邮件</el-checkbox>
+                    <el-checkbox label="webhook">Webhook</el-checkbox>
+                  </el-checkbox-group>
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </div>
+          <el-button type="primary" plain size="small" @click="addEscalationStep" style="margin-left: 100px;">
+            <el-icon><Plus /></el-icon> 添加升级步骤
+          </el-button>
+        </div>
+
         <el-form-item label="启用">
           <el-switch v-model="formData.enabled" />
         </el-form-item>
@@ -156,7 +272,7 @@ import { reactive, ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import dayjs from 'dayjs'
-import { alertApi } from '@/api'
+import { alertApi, authApi } from '@/api'
 
 const loading = ref(false)
 const submitLoading = ref(false)
@@ -165,6 +281,7 @@ const dialogVisible = ref(false)
 const dialogType = ref<'add' | 'edit'>('add')
 const editingId = ref<number | null>(null)
 const formRef = ref<FormInstance>()
+const userOptions = ref<any[]>([])
 
 const pagination = reactive({
   page: 1,
@@ -172,7 +289,20 @@ const pagination = reactive({
   total: 0
 })
 
-const formData = reactive({
+const defaultNotificationChannels = () => ({
+  in_app: { enabled: false, userIds: [] as number[] },
+  email: { enabled: false, userIds: [] as number[] },
+  webhook: { enabled: false, url: '' }
+})
+
+const defaultEscalationPolicy = () => ({
+  enabled: false,
+  steps: [
+    { afterMinutes: 15, level: 'critical', channels: ['in_app'] }
+  ]
+})
+
+const formData = reactive<any>({
   name: '',
   description: '',
   metricName: 'cpu_usage',
@@ -182,7 +312,9 @@ const formData = reactive({
   level: 'warning',
   effectiveTimeStart: '',
   effectiveTimeEnd: '',
-  enabled: true
+  enabled: true,
+  notificationChannels: defaultNotificationChannels(),
+  escalationPolicy: defaultEscalationPolicy()
 })
 
 const formRules: FormRules = {
@@ -216,6 +348,12 @@ const levelTagMap: Record<string, string> = {
   emergency: 'danger'
 }
 
+const hasAnyChannel = (row: any) => {
+  const ch = row.notificationChannels
+  if (!ch) return false
+  return ch.in_app?.enabled || ch.email?.enabled || ch.webhook?.enabled
+}
+
 const formatTime = (time: string) => {
   return dayjs(time).format('YYYY-MM-DD HH:mm:ss')
 }
@@ -231,6 +369,54 @@ const resetForm = () => {
   formData.effectiveTimeStart = ''
   formData.effectiveTimeEnd = ''
   formData.enabled = true
+  formData.notificationChannels = defaultNotificationChannels()
+  formData.escalationPolicy = defaultEscalationPolicy()
+}
+
+const normalizeChannels = (channels: any) => {
+  const defaults = defaultNotificationChannels()
+  if (!channels) return defaults
+  return {
+    in_app: {
+      enabled: channels.in_app?.enabled ?? false,
+      userIds: channels.in_app?.userIds ?? []
+    },
+    email: {
+      enabled: channels.email?.enabled ?? false,
+      userIds: channels.email?.userIds ?? []
+    },
+    webhook: {
+      enabled: channels.webhook?.enabled ?? false,
+      url: channels.webhook?.url ?? ''
+    }
+  }
+}
+
+const normalizeEscalation = (policy: any) => {
+  const defaults = defaultEscalationPolicy()
+  if (!policy) return defaults
+  return {
+    enabled: policy.enabled ?? false,
+    steps: Array.isArray(policy.steps) && policy.steps.length > 0
+      ? policy.steps.map((s: any) => ({
+          afterMinutes: s.afterMinutes ?? 15,
+          level: s.level ?? 'critical',
+          channels: s.channels ?? ['in_app']
+        }))
+      : defaults.steps
+  }
+}
+
+const addEscalationStep = () => {
+  formData.escalationPolicy.steps.push({
+    afterMinutes: 30,
+    level: 'emergency',
+    channels: ['in_app']
+  })
+}
+
+const removeEscalationStep = (index: number) => {
+  formData.escalationPolicy.steps.splice(index, 1)
 }
 
 const fetchData = async () => {
@@ -244,6 +430,15 @@ const fetchData = async () => {
     pagination.total = res.total
   } finally {
     loading.value = false
+  }
+}
+
+const fetchUsers = async () => {
+  try {
+    const res: any = await authApi.getUsers()
+    userOptions.value = res || []
+  } catch (error) {
+    console.error('获取用户列表失败:', error)
   }
 }
 
@@ -266,6 +461,8 @@ const handleEdit = (row: any) => {
   formData.effectiveTimeStart = row.effectiveTimeStart || ''
   formData.effectiveTimeEnd = row.effectiveTimeEnd || ''
   formData.enabled = row.enabled
+  formData.notificationChannels = normalizeChannels(row.notificationChannels)
+  formData.escalationPolicy = normalizeEscalation(row.escalationPolicy)
   dialogVisible.value = true
 }
 
@@ -274,11 +471,26 @@ const handleSubmit = async () => {
   await formRef.value.validate()
   submitLoading.value = true
   try {
+    const payload = { ...formData }
+    if (payload.notificationChannels.webhook?.enabled && !payload.notificationChannels.webhook.url) {
+      ElMessage.warning('请填写 Webhook URL')
+      submitLoading.value = false
+      return
+    }
+    if (payload.escalationPolicy.enabled) {
+      for (const step of payload.escalationPolicy.steps) {
+        if (!step.afterMinutes || step.afterMinutes <= 0) {
+          ElMessage.warning('升级超时时间必须大于0')
+          submitLoading.value = false
+          return
+        }
+      }
+    }
     if (dialogType.value === 'add') {
-      await alertApi.createRule(formData)
+      await alertApi.createRule(payload)
       ElMessage.success('添加成功')
     } else {
-      await alertApi.updateRule(editingId.value!, formData)
+      await alertApi.updateRule(editingId.value!, payload)
       ElMessage.success('编辑成功')
     }
     dialogVisible.value = false
@@ -311,6 +523,7 @@ const handleDelete = (row: any) => {
 
 onMounted(() => {
   fetchData()
+  fetchUsers()
 })
 </script>
 
@@ -329,5 +542,37 @@ onMounted(() => {
   color: #909399;
   line-height: 1;
   padding-top: 4px;
+}
+
+.channel-config {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.escalation-steps {
+  margin-left: 100px;
+  margin-bottom: 18px;
+}
+
+.escalation-step {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 12px 16px 0;
+  margin-bottom: 12px;
+}
+
+.step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.step-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #374151;
 }
 </style>
