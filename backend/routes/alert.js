@@ -6,6 +6,26 @@ const authMiddleware = require('../middleware/auth');
 const router = express.Router();
 router.use(authMiddleware);
 
+// 校验通知配置：启用的规则必须至少有一种可用渠道，且渠道配置完整，避免静默不通知
+const validateNotificationChannels = (channels) => {
+  if (!channels) return '请至少配置一种通知方式';
+  const usable = [];
+  if (channels.inApp?.enabled) {
+    if (!channels.inApp.recipients?.length) return '站内通知已启用，请选择接收人';
+    usable.push('inApp');
+  }
+  if (channels.email?.enabled) {
+    if (!channels.email.recipients?.length) return '邮件通知已启用，请选择接收人';
+    usable.push('email');
+  }
+  if (channels.webhook?.enabled) {
+    if (!channels.webhook.url) return 'Webhook 已启用，请填写地址';
+    usable.push('webhook');
+  }
+  if (!usable.length) return '请至少启用一种通知方式并配置接收人，否则告警触发后无人知晓';
+  return null;
+};
+
 router.get('/rules', async (req, res) => {
   try {
     const { page = 1, pageSize = 10, level, enabled, keyword } = req.query;
@@ -43,6 +63,16 @@ router.get('/rules', async (req, res) => {
 
 router.post('/rules', async (req, res) => {
   try {
+    if (req.body.enabled !== false) {
+      const channelError = validateNotificationChannels(req.body.notificationChannels);
+      if (channelError) {
+        return res.status(400).json({
+          success: false,
+          message: channelError
+        });
+      }
+    }
+
     const rule = await AlertRule.create({
       ...req.body,
       createdBy: req.user.id
@@ -70,6 +100,21 @@ router.put('/rules/:id', async (req, res) => {
         success: false,
         message: '告警规则不存在'
       });
+    }
+
+    // 按更新后的最终状态校验：规则启用时必须配置可用通知渠道
+    const finalEnabled = req.body.enabled !== undefined ? req.body.enabled : rule.enabled;
+    if (finalEnabled) {
+      const finalChannels = req.body.notificationChannels !== undefined
+        ? req.body.notificationChannels
+        : rule.notificationChannels;
+      const channelError = validateNotificationChannels(finalChannels);
+      if (channelError) {
+        return res.status(400).json({
+          success: false,
+          message: channelError
+        });
+      }
     }
 
     await rule.update(req.body);
@@ -202,6 +247,7 @@ router.post('/events/:id/resolve', async (req, res) => {
     event.resolvedBy = req.user.id;
     event.resolvedAt = new Date();
     event.resolvedNote = resolvedNote;
+    event.activeKey = null;
     await event.save();
 
     res.json({
@@ -229,6 +275,7 @@ router.post('/events/:id/ignore', async (req, res) => {
     }
 
     event.status = 'ignored';
+    event.activeKey = null;
     await event.save();
 
     res.json({

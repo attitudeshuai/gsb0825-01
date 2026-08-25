@@ -2,6 +2,7 @@ const express = require('express');
 const { Op } = require('sequelize');
 const { Metric, MonitorTarget } = require('../models');
 const authMiddleware = require('../middleware/auth');
+const alertService = require('../services/alertService');
 
 const router = express.Router();
 
@@ -34,6 +35,11 @@ router.post('/report', async (req, res) => {
     }));
 
     await Metric.bulkCreate(metricRecords);
+
+    // 异步评估告警规则，触发时按规则配置推送通知
+    alertService.evaluateMetrics(targetId, metrics).catch(error => {
+      console.error('告警评估错误:', error);
+    });
 
     res.json({
       success: true,

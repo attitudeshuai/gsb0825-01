@@ -90,6 +90,19 @@ const AlertEvent = sequelize.define('AlertEvent', {
   triggerCount: {
     type: DataTypes.INTEGER,
     defaultValue: 1
+  },
+  escalationCount: {
+    type: DataTypes.INTEGER,
+    defaultValue: 0
+  },
+  lastEscalatedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  // 活动状态去重键：ruleId:targetId，事件关闭（解决/忽略）时置空
+  activeKey: {
+    type: DataTypes.STRING(100),
+    allowNull: true
   }
 }, {
   tableName: 'alert_events',
@@ -102,6 +115,11 @@ const AlertEvent = sequelize.define('AlertEvent', {
     {
       name: 'idx_target_time',
       fields: ['targetId', 'createdAt']
+    },
+    {
+      name: 'idx_active_key',
+      unique: true,
+      fields: ['activeKey']
     }
   ]
 });
