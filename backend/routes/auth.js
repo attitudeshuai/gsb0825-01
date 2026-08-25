@@ -95,6 +95,27 @@ router.get('/profile', authMiddleware, async (req, res) => {
   }
 });
 
+router.get('/users', authMiddleware, async (req, res) => {
+  try {
+    const users = await User.findAll({
+      where: { status: 'active' },
+      attributes: ['id', 'username', 'realName', 'email', 'role', 'phone'],
+      order: [['id', 'ASC']]
+    });
+
+    res.json({
+      success: true,
+      data: users
+    });
+  } catch (error) {
+    console.error('获取用户列表错误:', error);
+    res.status(500).json({
+      success: false,
+      message: '服务器内部错误'
+    });
+  }
+});
+
 router.post('/change-password', authMiddleware, async (req, res) => {
   try {
     const { oldPassword, newPassword } = req.body;
